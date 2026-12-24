@@ -1,393 +1,304 @@
 import React from 'react';
+import { AbsoluteFill, Audio, Sequence, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import timeline from './timeline.json';
 import {
-  AbsoluteFill,
-  Audio,
-  Sequence,
-  interpolate,
-  spring,
-  staticFile,
-  useCurrentFrame,
-  useVideoConfig,
-} from 'remotion';
+  BLUE, MONO, UI, Box, Button, Cursor, Desktop, DesktopIcon, Icon, IconKind, Keys, RunDialog, Taskbar, Win, ramp, typed,
+} from './windows';
 
 export const FPS = 60;
-export const INTRO_FRAMES = 540; // 9s
-export const FACT_FRAMES = 840; // 14s * 5 = 70s
-export const OUTRO_FRAMES = 480; // 8s
+export const TOTAL_DURATION_FRAMES = timeline.reduce((sum, s) => sum + s.frames, 0);
 
-type SketchKind = 'window' | 'folder' | 'gear' | 'shield' | 'terminal';
+type Cues = (i: number) => number;
 
-type FactItem = {
-  id: string;
-  badge: string;
-  title: string;
-  command: string;
-  subtitle: string;
-  details: string[];
-  accent: string;
-  sketch: SketchKind;
+const row: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 18 };
+
+const Intro: React.FC<{ c: Cues }> = ({ c }) => {
+  const f = useCurrentFrame();
+  const items = ['winver и LTSC', 'Папка GodMode', 'control и ncpa.cpl', 'sfc и песочница', 'Linux внутри Windows'];
+  const menuAt = c(1);
+  const p = ramp(f, menuAt, 18);
+  return (
+    <>
+      <Box x={60} y={330} w={960} h={320} style={{ color: '#fff', fontSize: 108, fontWeight: 800, lineHeight: '138px', textShadow: '0 4px 24px rgba(0,0,0,.4)' }}>
+        5 фактов о<br />Windows 10
+      </Box>
+      {f >= menuAt && (
+        <Box x={0} y={850 + (1 - p) * 200} w={860} h={970} style={{ background: 'rgba(31,36,46,.98)', color: '#fff', opacity: p, padding: '30px 34px' }}>
+          <div style={{ fontSize: 30, color: '#9ca3af', marginBottom: 20 }}>Сегодня покажу</div>
+          {items.map((t, i) => (
+            <div key={t} style={{ ...row, height: 128, fontSize: 40, opacity: ramp(f, menuAt + 12 + i * 16) }}>
+              <span style={{ width: 82, height: 82, background: BLUE, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700 }}>{i + 1}</span>
+              {t}
+            </div>
+          ))}
+        </Box>
+      )}
+      <Cursor path={[[0, 800, 1300], [menuAt, 30, 1850, true], [c(2), 500, 950]]} />
+    </>
+  );
 };
 
-const FACTS: FactItem[] = [
-  {
-    id: 'fact1',
-    badge: 'ФАКТ 1',
-    title: 'Ветки долгой поддержки',
-    command: 'winver  // LTSC / Enterprise',
-    subtitle: 'Виндовс 10 получила ветки долгой поддержки вроде LTSC.',
-    details: [
-      'winver показывает точную сборку и редакцию',
-      'Меньше фоновых изменений — выше предсказуемость',
-    ],
-    accent: '#38bdf8',
-    sketch: 'window',
-  },
-  {
-    id: 'fact2',
-    badge: 'ФАКТ 2',
-    title: 'Скрытая папка GodMode',
-    command: 'GodMode.{ED7BA470-8E54-465E-825C-99712043E01C}',
-    subtitle: 'Сотни настроек в одном списке без сторонних программ.',
-    details: [
-      'Плоский каталог параметров для быстрого поиска',
-      'Не требует установки сторонних твикеров',
-    ],
-    accent: '#a78bfa',
-    sketch: 'folder',
-  },
-  {
-    id: 'fact3',
-    badge: 'ФАКТ 3',
-    title: 'Классика рядом с Параметрами',
-    command: 'Win + R  ->  control / ncpa.cpl',
-    subtitle: 'Старые оснастки открываются быстрее вложенных меню.',
-    details: [
-      'ncpa.cpl — мгновенный доступ к сетевым адаптерам',
-      'control — классическая панель управления',
-    ],
-    accent: '#f59e0b',
-    sketch: 'gear',
-  },
-  {
-    id: 'fact4',
-    badge: 'ФАКТ 4',
-    title: 'Песочница и проверка файлов',
-    command: 'sfc /scannow  &  Windows Sandbox',
-    subtitle: 'Изолированная среда и проверка целостности системы.',
-    details: [
-      'sfc /scannow проверяет защищённые файлы',
-      'Sandbox поднимает временное окно без ручной VM',
-    ],
-    accent: '#fb7185',
-    sketch: 'shield',
-  },
-  {
-    id: 'fact5',
-    badge: 'ФАКТ 5',
-    title: 'Нативный Linux в WSL',
-    command: 'wsl --install  ->  grep -rn "ERR" .',
-    subtitle: 'Bash и привычные утилиты работают рядом с окнами.',
-    details: [
-      'Удобный мост между GUI и консолью',
-      'Быстрый разбор логов и скриптов',
-    ],
-    accent: '#34d399',
-    sketch: 'terminal',
-  },
+// Окно «Параметры», которое видно, пока звучит вступительная фраза сцены.
+const SettingsWin: React.FC<{ until: number }> = ({ until }) => {
+  const f = useCurrentFrame();
+  if (f >= until) return null;
+  const tiles: [IconKind, string][] = [['pc', 'Система'], ['net', 'Сеть и Интернет'], ['tools', 'Персонализация'], ['folder', 'Приложения'], ['note', 'Учётные записи'], ['gear', 'Обновление и безопасность']];
+  return (
+    <Win x={60} y={380} w={960} h={900} title="Параметры" icon="gear" at={8}>
+      {tiles.map(([kind, t], i) => (
+        <Box key={t} x={40 + (i % 2) * 450} y={50 + Math.floor(i / 2) * 250} w={420} h={220} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, fontSize: 31, background: i === Math.floor(f / 40) % 6 ? '#e5f1fb' : '#fff' }}>
+          <Icon kind={kind} size={100} />{t}
+        </Box>
+      ))}
+    </Win>
+  );
+};
+
+const Fact1: React.FC<{ c: Cues }> = ({ c }) => {
+  const f = useCurrentFrame();
+  const open = c(3);
+  return (
+    <>
+      <SettingsWin until={c(1)} />
+      <Win x={60} y={420} w={960} h={760} title="О программе «Windows»" at={open}>
+        <Box x={40} y={40} w={880} h={80} style={{ fontSize: 60, color: BLUE }}>Windows 10</Box>
+        <Box x={40} y={150} w={880} h={300} style={{ fontSize: 31, lineHeight: '58px', borderTop: '2px solid #ccc', paddingTop: 20 }}>
+          Майкрософт Windows<br />
+          <b style={{ background: f < c(4) ? '#fff3a3' : 'transparent' }}>Версия 22H2 (сборка ОС 19045)</b><br />
+          Выпуск: Windows 10 Pro
+        </Box>
+        {f >= c(4) && (
+          <Box x={40} y={400} w={880} h={170} style={{ background: '#e5f1fb', borderLeft: `10px solid ${BLUE}`, padding: '20px 28px', fontSize: 31, lineHeight: '48px', opacity: ramp(f, c(4)) }}>
+            <b>Enterprise LTSC 2021</b><br />Отдельная редакция долгой поддержки
+          </Box>
+        )}
+        <Button x={730} y={600} w={180} label="ОК" primary />
+      </Win>
+      <RunDialog at={c(1) + 20} typeAt={c(2)} closeAt={open} command="winver" />
+      <Keys keys={['Win', 'R']} from={c(1)} to={c(2) + 20} />
+      <Cursor path={[[0, 800, 900], [open - 8, 465, 1329, true], [c(4), 900, 1060]]} />
+    </>
+  );
+};
+
+const GUID = '{ED7BA470-8E54-465E-825C-99712043E01C}';
+const SETTINGS = [
+  'Изменение параметров мыши', 'Управление дисками', 'Настройка электропитания', 'Просмотр журналов событий',
+  'Планировщик заданий', 'Учётные записи пользователей', 'Параметры брандмауэра', 'Диспетчер устройств',
+  'Восстановление системы', 'Настройка автозапуска', 'Очистка диска', 'Региональные стандарты',
 ];
 
-export const TOTAL_DURATION_FRAMES =
-  INTRO_FRAMES + FACTS.length * FACT_FRAMES + OUTRO_FRAMES;
-
-const SketchBackdrop: React.FC<{ accent: string }> = ({ accent }) => {
-  const frame = useCurrentFrame();
-  const drift = Math.sin(frame / 120) * 14;
+const Fact2: React.FC<{ c: Cues }> = ({ c }) => {
+  const f = useCurrentFrame();
+  const menu = 30;
+  const made = Math.max(c(1) - 10, 100);
+  const renamed = c(2);
+  const open = c(3);
+  const name = typed(`GodMode.${GUID}`, f, c(1), Math.max(1, Math.floor((renamed - c(1) - 10) / 46)));
   return (
-    <AbsoluteFill
-      style={{
-        background: `linear-gradient(160deg, #17191f 0%, #101217 55%, #0b0d12 100%)`,
-      }}
-    >
-      {/* Мягкий бумажно-графитовый набросок без жёсткой сетки */}
-      <svg
-        viewBox="0 0 1080 1920"
-        style={{
-          position: 'absolute',
-          inset: 0,
-          width: '100%',
-          height: '100%',
-          opacity: 0.22,
-          transform: `translateY(${drift}px)`,
-        }}
-      >
-        <path
-          d="M 110 280 C 310 220, 740 240, 960 310 L 940 760 C 710 710, 340 740, 120 790 Z"
-          fill="none"
-          stroke={accent}
-          strokeWidth="3"
-          strokeDasharray="18 10"
-        />
-        <path
-          d="M 160 1220 Q 540 1120 920 1240 L 890 1680 Q 520 1620 150 1710 Z"
-          fill="none"
-          stroke="#e2e8f0"
-          strokeWidth="2.5"
-          strokeDasharray="10 14"
-        />
-        <circle cx="880" cy="420" r="190" fill={accent} opacity="0.12" />
-        <circle cx="210" cy="1460" r="240" fill="#f8fafc" opacity="0.06" />
-      </svg>
-    </AbsoluteFill>
-  );
-};
-
-const WindowSketch: React.FC<{ kind: SketchKind; accent: string }> = ({ kind, accent }) => {
-  const frame = useCurrentFrame();
-  const draw = interpolate(frame, [0, 55], [1, 0], { extrapolateRight: 'clamp' });
-  const floatY = Math.sin(frame / 28) * 6;
-
-  return (
-    <div
-      style={{
-        height: 250,
-        marginBottom: 32,
-        borderRadius: 28,
-        background: 'rgba(255, 250, 240, 0.04)',
-        border: '1.5px solid rgba(248, 250, 252, 0.16)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        transform: `translateY(${floatY}px)`,
-      }}
-    >
-      <svg width="780" height="190" viewBox="0 0 780 190">
-        {/* Эскиз окна Windows 10 с «от руки» контуром */}
-        <path
-          d="M 165 24 L 615 20 L 622 166 L 158 170 Z"
-          fill="rgba(15,23,42,0.72)"
-          stroke="#f8fafc"
-          strokeWidth="3.5"
-          strokeDasharray="960"
-          strokeDashoffset={draw * 960}
-        />
-        <line x1="160" y1="62" x2="620" y2="60" stroke="#94a3b8" strokeWidth="2.5" />
-        <circle cx="192" cy="42" r="6" fill={accent} />
-        <circle cx="214" cy="42" r="6" fill="#cbd5e1" />
-        <circle cx="236" cy="42" r="6" fill="#64748b" />
-
-        {kind === 'window' && (
-          <g transform="translate(340, 80)">
-            <polygon points="0,12 46,6 46,44 0,46" fill={accent} opacity="0.85" />
-            <polygon points="52,5 104,0 104,44 52,44" fill={accent} opacity="0.65" />
-            <polygon points="0,52 46,50 46,88 0,82" fill={accent} opacity="0.55" />
-            <polygon points="52,50 104,50 104,94 52,88" fill={accent} opacity="0.95" />
-          </g>
-        )}
-        {kind === 'folder' && (
-          <path
-            d="M 300 92 L 365 92 L 385 110 L 490 110 L 484 156 L 306 156 Z"
-            fill={accent + '33'}
-            stroke={accent}
-            strokeWidth="3.5"
-          />
-        )}
-        {kind === 'gear' && (
-          <g transform="translate(390, 114)">
-            <circle r="34" fill="none" stroke={accent} strokeWidth="7" strokeDasharray="14 9" />
-            <circle r="13" fill="#f8fafc" />
-          </g>
-        )}
-        {kind === 'shield' && (
-          <path
-            d="M 390 74 L 442 94 L 430 144 L 390 164 L 350 144 L 338 94 Z"
-            fill={accent + '33'}
-            stroke={accent}
-            strokeWidth="3.5"
-          />
-        )}
-        {kind === 'terminal' && (
-          <g transform="translate(230, 86)">
-            <polyline
-              points="0,0 32,26 0,52"
-              fill="none"
-              stroke={accent}
-              strokeWidth="6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <line x1="52" y1="52" x2="128" y2="52" stroke="#e2e8f0" strokeWidth="6" strokeLinecap="round" />
-          </g>
-        )}
-      </svg>
-    </div>
-  );
-};
-
-const IntroScene: React.FC = () => {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const pop = spring({ frame, fps, config: { damping: 14, stiffness: 110 } });
-  const fadeOut = interpolate(frame, [INTRO_FRAMES - 45, INTRO_FRAMES], [1, 0], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  });
-
-  return (
-    <AbsoluteFill style={{ justifyContent: 'center', alignItems: 'center', padding: 72, opacity: fadeOut }}>
-      <Audio src={staticFile('audio/intro.mp3')} />
-      <WindowSketch kind="window" accent="#38bdf8" />
-      <div
-        style={{
-          fontSize: 32,
-          letterSpacing: 6,
-          textTransform: 'uppercase',
-          color: '#38bdf8',
-          fontWeight: 800,
-          marginBottom: 20,
-          opacity: pop,
-        }}
-      >
-        WINDOWS 10 • 60 FPS
-      </div>
-      <div
-        style={{
-          fontSize: 102,
-          fontWeight: 900,
-          color: '#f8fafc',
-          textAlign: 'center',
-          lineHeight: 1.06,
-          transform: `scale(${interpolate(pop, [0, 1], [0.88, 1])})`,
-        }}
-      >
-        5 фактов
-        <br />
-        <span style={{ color: '#34d399' }}>о системе</span>
-      </div>
-      <div style={{ marginTop: 34, fontSize: 36, color: '#cbd5e1', textAlign: 'center' }}>
-        наброски и скрытые команды
-      </div>
-    </AbsoluteFill>
-  );
-};
-
-const FactScene: React.FC<{ fact: FactItem; index: number }> = ({ fact, index }) => {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const cardIn = spring({ frame, fps, config: { damping: 15, stiffness: 105 } });
-  const fadeOut = interpolate(frame, [FACT_FRAMES - 45, FACT_FRAMES], [1, 0], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  });
-
-  const typedLen = Math.floor(
-    interpolate(frame, [24, 130], [0, fact.command.length], {
-      extrapolateLeft: 'clamp',
-      extrapolateRight: 'clamp',
-    })
-  );
-
-  return (
-    <AbsoluteFill
-      style={{
-        justifyContent: 'center',
-        padding: '0 64px',
-        opacity: cardIn * fadeOut,
-        transform: `translateY(${interpolate(cardIn, [0, 1], [60, 0])}px)`,
-      }}
-    >
-      <Audio src={staticFile(`audio/${fact.id}.mp3`)} />
-
-      <div style={{ display: 'flex', alignItems: 'center', gap: 18, marginBottom: 18 }}>
-        <div
-          style={{
-            fontSize: 26,
-            fontWeight: 800,
-            color: '#0b0d12',
-            background: fact.accent,
-            padding: '8px 20px',
-            borderRadius: 999,
-          }}
-        >
-          {fact.badge}
+    <>
+      {f >= made && f < renamed && (
+        <>
+          <DesktopIcon x={450} y={620} kind="folder" label="" selected />
+          <Box x={90} y={800} w={900} h={150} style={{ background: '#fff', border: `4px solid ${BLUE}`, fontFamily: MONO, fontSize: 36, padding: '14px 20px', lineHeight: '56px', wordBreak: 'break-all', textAlign: 'center' }}>
+            {f < c(1) ? 'Новая папка' : name}
+          </Box>
+        </>
+      )}
+      {f >= renamed && f < open && <DesktopIcon x={450} y={620} kind="tools" label="GodMode" selected />}
+      {f >= menu && f < made && (
+        <Box x={420} y={720} w={460} h={232} style={{ background: '#f2f2f2', border: '2px solid #aaa', fontSize: 30, color: '#111', boxShadow: '0 16px 40px rgba(0,0,0,.4)' }}>
+          {['Вид', 'Обновить', 'Создать  ▸  Папку'].map((t, i) => (
+            <div key={t} style={{ height: 76, lineHeight: '76px', paddingLeft: 30, background: i === 2 && f > menu + 30 ? '#91c9f7' : 'transparent' }}>{t}</div>
+          ))}
+        </Box>
+      )}
+      <Win x={60} y={360} w={960} h={1000} title="GodMode" icon="tools" at={open}>
+        <div style={{ transform: `translateY(${-Math.max(0, f - open - 30) * 2.2}px)` }}>
+          {[...SETTINGS, ...SETTINGS, ...SETTINGS].map((s, i) => (
+            <div key={i} style={{ ...row, height: 76, paddingLeft: 30, fontSize: 30 }}><Icon kind="gear" size={38} />{s}</div>
+          ))}
         </div>
-        <div style={{ fontSize: 28, color: '#94a3b8', fontWeight: 700 }}>0{index + 1} / 05</div>
-      </div>
+      </Win>
+      {f >= c(1) && (
+        <Box x={60} y={1372} w={960} h={50} style={{ fontFamily: MONO, fontSize: 26, color: '#fff', background: 'rgba(0,0,0,.7)', lineHeight: '50px', textAlign: 'center' }}>
+          GodMode.{GUID}
+        </Box>
+      )}
+      <Cursor path={[[0, 800, 1200], [menu, 420, 720, true], [made, 620, 910, true], [renamed, 800, 1000], [open - 8, 540, 690, true], [open + 60, 900, 1100]]} />
+    </>
+  );
+};
 
-      <div style={{ fontSize: 54, fontWeight: 900, color: '#f8fafc', lineHeight: 1.15, marginBottom: 28 }}>
-        {fact.title}
-      </div>
+const PANEL = ['Система и безопасность', 'Сеть и Интернет', 'Оборудование и звук', 'Программы', 'Учётные записи', 'Оформление'];
 
-      <WindowSketch kind={fact.sketch} accent={fact.accent} />
+const Fact3: React.FC<{ c: Cues }> = ({ c }) => {
+  const f = useCurrentFrame();
+  const panel = Math.max(c(2) - 20, c(1) + 90);
+  const run2 = c(2);
+  const net = c(3);
+  return (
+    <>
+      <SettingsWin until={c(1)} />
+      <Win x={50} y={360} w={980} h={860} title="Панель управления" icon="gear" at={panel}>
+        <Box x={30} y={24} w={900} h={50} style={{ fontSize: 34 }}>Настройка параметров компьютера</Box>
+        {PANEL.map((t, i) => (
+          <Box key={t} x={30 + (i % 2) * 460} y={110 + Math.floor(i / 2) * 200} w={440} h={160} style={{ ...row, fontSize: 30, lineHeight: '40px', color: '#155a9c' }}>
+            <Icon kind={(['tools', 'net', 'pc', 'folder', 'note', 'gear'] as IconKind[])[i]} size={90} />{t}
+          </Box>
+        ))}
+      </Win>
+      <Win x={90} y={520} w={940} h={700} title="Сетевые подключения" icon="net" at={net}>
+        {[['Ethernet', 'Подключено'], ['Wi-Fi', 'Нет подключения'], ['Bluetooth', 'Отключено']].map(([n, s], i) => (
+          <Box key={n} x={30} y={40 + i * 180} w={860} h={150} style={{ ...row, fontSize: 36, background: i === 0 ? '#cce8ff' : '#fff' }}>
+            <Icon kind="net" size={110} /><div><b>{n}</b><br /><span style={{ color: '#666', fontSize: 28 }}>{s}</span></div>
+          </Box>
+        ))}
+      </Win>
+      <RunDialog at={c(1) + 10} typeAt={c(1) + 40} closeAt={panel} command="control" />
+      <RunDialog at={run2} typeAt={run2 + 16} closeAt={net} command="ncpa.cpl" />
+      <Keys keys={['Win', 'R']} from={c(1)} to={c(1) + 70} />
+      <Cursor path={[[0, 800, 900], [panel - 6, 465, 1329, true], [run2 - 10, 700, 800], [net - 6, 465, 1329, true], [net + 60, 820, 690, true]]} />
+    </>
+  );
+};
 
-      <div
-        style={{
-          background: 'rgba(15, 23, 42, 0.88)',
-          borderRadius: 28,
-          border: `2px solid ${fact.accent}66`,
-          padding: '32px 34px',
-          boxShadow: `0 24px 80px -24px ${fact.accent}55`,
-        }}
-      >
-        <div
-          style={{
-            fontSize: 30,
-            color: fact.accent,
-            fontFamily: 'monospace',
-            marginBottom: 20,
-            wordBreak: 'break-word',
-          }}
-        >
-          &gt; {fact.command.slice(0, typedLen)}
+const Line: React.FC<{ show: boolean; children: React.ReactNode }> = ({ show, children }) =>
+  show ? <div style={{ whiteSpace: 'pre-wrap' }}>{children}</div> : null;
+
+const termStyle: React.CSSProperties = { fontFamily: MONO, fontSize: 30, lineHeight: '52px', padding: 26, color: '#e5e5e5' };
+
+const Fact4: React.FC<{ c: Cues }> = ({ c }) => {
+  const f = useCurrentFrame();
+  const scan = c(2);
+  const box = c(3);
+  const percent = Math.min(100, Math.max(0, Math.round(((f - scan) / Math.max(1, box - scan - 30)) * 100)));
+  return (
+    <>
+      <Win x={40} y={380} w={1000} h={900} title="Администратор: Командная строка" icon="term" dark at={20}>
+        <div style={termStyle}>
+          <Line show>{'C:\\Windows\\system32>'}{typed('sfc /scannow', f, c(1), 5)}</Line>
+          <Line show={f >= scan}>{'\nНачато сканирование системы.'}</Line>
+          <Line show={f >= scan + 20}>Проверка {percent}% завершена.</Line>
+          <Line show={percent === 100}>{'\nЗащита ресурсов Windows не обнаружила нарушений целостности.'}</Line>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {fact.details.map((d) => (
-            <div key={d} style={{ fontSize: 28, color: '#e2e8f0', lineHeight: 1.35 }}>
-              • {d}
+      </Win>
+      <Win x={90} y={520} w={900} h={840} title="Песочница Windows" icon="pc" at={box}>
+        <AbsoluteFill style={{ background: 'linear-gradient(160deg,#3b2a63,#b0567a)' }}>
+          <DesktopIcon x={20} y={20} kind="bin" label="Корзина" />
+          <DesktopIcon x={20} y={220} kind="note" label="test.exe" selected={f >= c(4)} />
+          {f >= c(4) && (
+            <Box x={60} y={460} w={780} h={220} style={{ background: '#fff', color: '#111', fontSize: 31, lineHeight: '52px', padding: '30px 36px', opacity: ramp(f, c(4)) }}>
+              Закроешь окно — всё внутри удалится.<br />
+              <span style={{ fontSize: 25, color: '#555' }}>Сначала включи в «Компонентах Windows»</span>
+            </Box>
+          )}
+        </AbsoluteFill>
+      </Win>
+      <Cursor path={[[0, 850, 1500], [c(1), 700, 700, true], [box - 6, 800, 1600], [c(4), 180, 890, true]]} />
+    </>
+  );
+};
+
+const Fact5: React.FC<{ c: Cues }> = ({ c }) => {
+  const f = useCurrentFrame();
+  const reboot = c(2);
+  const linux = c(3);
+  return (
+    <>
+      {f < reboot && (
+        <Win x={40} y={420} w={1000} h={760} title="Администратор: Windows PowerShell" icon="term" at={20}>
+          <AbsoluteFill style={{ ...termStyle, background: '#012456' }}>
+            <Line show>{'PS C:\\> '}{typed('wsl --install', f, c(1), 6)}</Line>
+            <Line show={f >= c(1) + 100}>{'\nУстановка: подсистема Windows для Linux\nУстановка: Ubuntu\n\nИзменения вступят в силу после перезагрузки.'}</Line>
+          </AbsoluteFill>
+        </Win>
+      )}
+      {f >= reboot && f < linux && (
+        <Box x={0} y={0} w={1080} h={1820} style={{ background: '#05182f', color: '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 50, fontSize: 48, zIndex: 15 }}>
+          <div style={{ width: 130, height: 130, borderRadius: 130, border: '12px dotted #fff', transform: `rotate(${f * 6}deg)` }} />
+          Перезагрузка
+        </Box>
+      )}
+      <Win x={40} y={420} w={1000} h={860} title="Ubuntu" icon="term" dark at={linux}>
+        <div style={{ ...termStyle, background: '#300a24', height: '100%' }}>
+          <Line show><span style={{ color: '#8ae234' }}>user@pc</span>:~$ {typed('grep -rn "error" logs/', f, linux + 20, 3)}</Line>
+          <Line show={f >= linux + 100}>{'logs/app.log:14: '}<b style={{ color: '#ff6b6b' }}>error</b>{': timeout'}</Line>
+          <Line show={f >= linux + 112}>{'logs/app.log:52: disk '}<b style={{ color: '#ff6b6b' }}>error</b></Line>
+        </div>
+      </Win>
+      <Cursor path={[[0, 850, 1500], [c(1), 700, 760, true], [linux + 40, 800, 1350]]} />
+    </>
+  );
+};
+
+const NOTES = [
+  ['winver', 'версия и сборка'],
+  ['control', 'панель управления'],
+  ['ncpa.cpl', 'сетевые адаптеры'],
+  ['sfc /scannow', 'проверка файлов'],
+  ['wsl --install', 'Linux в Windows'],
+  ['dxdiag', 'сведения о железе'],
+];
+
+const Outro: React.FC<{ c: Cues }> = ({ c }) => {
+  const f = useCurrentFrame();
+  return (
+    <>
+      <Win x={50} y={380} w={980} h={940} title="шпаргалка.txt — Блокнот" icon="note" at={8}>
+        <div style={{ fontSize: 27, padding: '10px 24px', borderBottom: '2px solid #ddd', display: 'flex', gap: 34 }}>
+          <span>Файл</span><span>Правка</span><span>Формат</span><span>Вид</span>
+        </div>
+        <div style={{ padding: '22px 30px', fontFamily: MONO }}>
+          {NOTES.map(([cmd, what], i) => (
+            <div key={cmd} style={{ height: 124, opacity: ramp(f, 20 + i * 14) }}>
+              <div style={{ fontSize: 44, fontWeight: 700 }}>{cmd}</div>
+              <div style={{ fontSize: 28, color: '#555', fontFamily: UI }}>{what}</div>
             </div>
           ))}
         </div>
-      </div>
-
-      <div
-        style={{
-          marginTop: 34,
-          padding: '22px 28px',
-          borderRadius: 20,
-          background: 'rgba(11, 13, 18, 0.86)',
-          border: '1px solid rgba(248, 250, 252, 0.16)',
-          fontSize: 29,
-          color: '#e2e8f0',
-          textAlign: 'center',
-          lineHeight: 1.35,
-        }}
-      >
-        {fact.subtitle}
-      </div>
-    </AbsoluteFill>
+      </Win>
+      <Keys keys={['Ctrl', 'S']} from={c(2)} to={c(2) + 90} y={1270} />
+      <Cursor path={[[0, 850, 1500], [c(1), 700, 620], [c(2), 800, 1200]]} />
+    </>
   );
 };
 
-const OutroScene: React.FC = () => {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const pop = spring({ frame, fps, config: { damping: 12, stiffness: 120 } });
+const SCENES: Record<string, { C: React.FC<{ c: Cues }>; title: string; active?: IconKind }> = {
+  intro: { C: Intro, title: '' },
+  fact1: { C: Fact1, title: 'Версия и LTSC' },
+  fact2: { C: Fact2, title: 'Папка GodMode' },
+  fact3: { C: Fact3, title: 'Классические окна', active: 'gear' },
+  fact4: { C: Fact4, title: 'Проверка и песочница', active: 'term' },
+  fact5: { C: Fact5, title: 'Linux в Windows', active: 'term' },
+  outro: { C: Outro, title: 'Шпаргалка', active: 'note' },
+};
 
+const Scene: React.FC<{ scene: (typeof timeline)[number]; number: number }> = ({ scene, number }) => {
+  const f = useCurrentFrame();
+  const { C, title } = SCENES[scene.id];
+  const c: Cues = (i) => scene.cues[i].from;
+  const caption = [...scene.cues].reverse().find((q) => f >= q.from) ?? scene.cues[0];
+  const isFact = scene.id.startsWith('fact');
   return (
-    <AbsoluteFill
-      style={{
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 72,
-        opacity: pop,
-        transform: `scale(${interpolate(pop, [0, 1], [0.9, 1])})`,
-      }}
-    >
-      <Audio src={staticFile('audio/outro.mp3')} />
-      <div style={{ fontSize: 84, fontWeight: 900, color: '#f8fafc', textAlign: 'center' }}>
-        Сохраняй
-        <br />
-        <span style={{ color: '#38bdf8' }}>winver &amp; dxdiag</span>
-      </div>
+    <AbsoluteFill>
+      <Sequence from={scene.audioFrom}>
+        <Audio src={staticFile(`audio/${scene.id}.wav`)} />
+      </Sequence>
+
+      {scene.id !== 'intro' && (
+        <Box x={60} y={130} w={960} h={180} style={{ color: '#fff', textShadow: '0 3px 14px rgba(0,0,0,.5)' }}>
+          {isFact && <div style={{ fontSize: 34, color: '#bae6fd' }}>Факт {number} из 5</div>}
+          <div style={{ fontSize: 66, fontWeight: 800 }}>{title}</div>
+        </Box>
+      )}
+
+      <C c={c} />
+
+      {/* Субтитры в виде системного уведомления. Intro: меню «Пуск» ниже, поэтому выше. */}
+      <Box x={40} y={scene.id === 'intro' ? 640 : 1440} w={1000} h={170} style={{ background: 'rgba(31,36,46,.97)', borderLeft: `12px solid ${BLUE}`, color: '#fff', fontSize: 38, lineHeight: '52px', fontWeight: 600, display: 'flex', alignItems: 'center', padding: '0 32px', zIndex: 25, opacity: ramp(f, caption.from, 8) }}>
+        {caption.text}
+      </Box>
     </AbsoluteFill>
   );
 };
@@ -395,53 +306,25 @@ const OutroScene: React.FC = () => {
 export const Win10Facts: React.FC = () => {
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
-  const progress = (frame / durationInFrames) * 100;
-
-  let accent = '#38bdf8';
-  if (frame >= INTRO_FRAMES && frame < INTRO_FRAMES + FACTS.length * FACT_FRAMES) {
-    const idx = Math.floor((frame - INTRO_FRAMES) / FACT_FRAMES);
-    accent = FACTS[idx]?.accent ?? '#38bdf8';
-  }
+  let start = 0;
+  const placed = timeline.map((scene) => {
+    const from = start;
+    start += scene.frames;
+    return { scene, from };
+  });
+  const current = placed.filter((p) => frame >= p.from).pop()!.scene;
 
   return (
-    <AbsoluteFill style={{ fontFamily: 'system-ui, -apple-system, sans-serif' }}>
-      <SketchBackdrop accent={accent} />
-
-      <div
-        style={{
-          position: 'absolute',
-          top: 48,
-          left: 48,
-          right: 48,
-          height: 8,
-          background: 'rgba(255,255,255,0.12)',
-          borderRadius: 999,
-          overflow: 'hidden',
-          zIndex: 10,
-        }}
-      >
-        <div
-          style={{
-            width: `${progress}%`,
-            height: '100%',
-            background: `linear-gradient(90deg, ${accent}, #34d399)`,
-          }}
-        />
-      </div>
-
-      <Sequence from={0} durationInFrames={INTRO_FRAMES}>
-        <IntroScene />
-      </Sequence>
-
-      {FACTS.map((fact, idx) => (
-        <Sequence key={fact.id} from={INTRO_FRAMES + idx * FACT_FRAMES} durationInFrames={FACT_FRAMES}>
-          <FactScene fact={fact} index={idx} />
+    <AbsoluteFill style={{ fontFamily: UI }}>
+      <Desktop />
+      <DesktopIcon x={20} y={1650} kind="pc" label="Этот компьютер" />
+      <DesktopIcon x={220} y={1650} kind="bin" label="Корзина" />
+      {placed.map(({ scene, from }, i) => (
+        <Sequence key={scene.id} from={from} durationInFrames={scene.frames}>
+          <Scene scene={scene} number={i} />
         </Sequence>
       ))}
-
-      <Sequence from={INTRO_FRAMES + FACTS.length * FACT_FRAMES} durationInFrames={OUTRO_FRAMES}>
-        <OutroScene />
-      </Sequence>
+      <Taskbar progress={frame / durationInFrames} active={SCENES[current.id].active} startOpen={current.id === 'intro' && frame >= current.cues[1].from} />
     </AbsoluteFill>
   );
 };

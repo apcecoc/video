@@ -1,4 +1,4 @@
-name: Render Windows 10 Facts Video v2 (Sketch + Dmitry TTS)
+name: Render Windows 10 Facts Video v3
 
 on:
   push:
@@ -8,6 +8,7 @@ on:
 jobs:
   render:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -23,19 +24,28 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install ffmpeg, edge-tts and generate audio
+      - name: Install ffmpeg, fonts and Chromium libraries
         run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-          pip install --no-cache-dir -U edge-tts
-          python scripts/generate_audio.py
-
-      - name: Install system dependencies for Chromium
-        run: |
+          sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
+            ffmpeg fonts-open-sans fonts-dejavu-core \
             libnss3 libdbus-1-3 libatk1.0-0 libatk-bridge2.0-0 \
             libcups2 libdrm2 libxkbcommon0 libxcomposite1 \
-            libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 || \
+            libxdamage1 libxfixes3 libxrandr2 libgbm1
+          sudo apt-get install -y --no-install-recommends libasound2t64 || \
             sudo apt-get install -y --no-install-recommends libasound2
+
+      - name: Generate voice-over (edge-tts)
+        run: |
+          pip install --no-cache-dir edge-tts==7.4.2
+          python -u scripts/generate_audio.py
+
+      - name: Check audio with ffprobe
+        run: |
+          for f in public/audio/*.wav; do
+            printf '%s: ' "$f"
+            ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$f"
+          done
 
       - name: Install npm dependencies
         run: npm install
@@ -48,4 +58,5 @@ jobs:
         with:
           name: win10-facts-mp4
           path: out/win10-facts.mp4
+          if-no-files-found: error
           retention-days: 7
