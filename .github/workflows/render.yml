@@ -35,10 +35,24 @@ jobs:
           sudo apt-get install -y --no-install-recommends libasound2t64 || \
             sudo apt-get install -y --no-install-recommends libasound2
 
+      - name: Restore voice cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .tts-cache
+          key: tts-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: tts-
+
       - name: Generate voice-over (edge-tts)
         run: |
           pip install --no-cache-dir edge-tts==7.4.2
           python -u scripts/generate_audio.py
+
+      - name: Save voice cache
+        if: always() && hashFiles('.tts-cache/*.wav') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .tts-cache
+          key: tts-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Check audio with ffprobe
         run: |

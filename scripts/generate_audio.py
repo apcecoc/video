@@ -4,10 +4,13 @@
 Если озвучка не получилась, завершается с ошибкой (тихих заглушек нет).
 """
 import asyncio
+import hashlib
 import json
 import math
 import os
+import random
 import re
+import shutil
 import subprocess
 import sys
 
@@ -18,7 +21,7 @@ RATE = "+2%"
 FPS = 60
 LEAD = 0.25   # пауза перед голосом, с
 TAIL = 0.60   # пауза после голоса, с
-ATTEMPTS = 6
+CACHE_DIR = ".tts-cache"
 AUDIO_DIR = "public/audio"
 TIMELINE = "src/timeline.json"
 
@@ -134,10 +137,10 @@ def locate(text: str, words: list) -> list:
     return found
 
 
-def finish(text: str, mp3: str, wav: str, words: list):
+def finish(text: str, mp3: str, wav: str, words: list, tail: float):
     """Проверка сырого файла и безопасная обрезка только хвоста."""
     marks = locate(text, words)
-    if not marks or marks[-1][1] < len(text) * 0.9:
+    if not marks or marks[-1][1] < len(text.rstrip(" ,.:;!?-")) * 0.9:
         raise RuntimeError("озвучен не весь текст (нет таймингов для конца)")
 
     raw = wav + ".raw.wav"
@@ -150,43 +153,76 @@ def finish(text: str, mp3: str, wav: str, words: list):
         raise RuntimeError("в файле тишина")
 
     # areverse: режем тишину только с конца, паузы внутри речи не трогаем.
-    # Начало не меняется, поэтому тайминги слов остаются точными.
     ffmpeg("-i", raw, "-af",
-           "areverse,silenceremove=start_periods=1:start_silence=0.3:"
+           f"areverse,silenceremove=start_periods=1:start_silence={tail}:"
            "start_threshold=-50dB,areverse", wav)
     if duration(wav) < last_word_end:
-        print("  обрезка задела бы речь, оставляю исходный файл")
         os.replace(raw, wav)
     else:
         os.remove(raw)
-    return marks, duration(wav)
+    return marks
 
 
-async def build_scene(name: str, phrases: list) -> dict:
-    text = " ".join(voice for voice, _ in phrases)
-    mp3 = f"{AUDIO_DIR}/{name}.mp3"
-    wav = f"{AUDIO_DIR}/{name}.wav"
+async def get_chunk(label: str, text: str, tail: float, attempts: int):
+    """Озвученный кусок из кэша или от сервиса. None, если не получилось."""
+    key = hashlib.sha1(f"{VOICE}|{RATE}|{tail}|{text}".encode()).hexdigest()[:16]
+    wav = f"{CACHE_DIR}/{key}.wav"
+    meta = f"{CACHE_DIR}/{key}.json"
+    if os.path.exists(wav) and os.path.exists(meta):
+        print(f"  кэш: {label}", flush=True)
+        with open(meta, encoding="utf-8") as f:
+            return wav, json.load(f)
 
-    for attempt in range(1, ATTEMPTS + 1):
+    mp3 = f"{CACHE_DIR}/{key}.mp3"
+    for attempt in range(1, attempts + 1):
         try:
             words = await synth(text, mp3)
-            marks, length = finish(text, mp3, wav, words)
-            break
+            marks = finish(text, mp3, wav, words, tail)
+            os.remove(mp3)
+            with open(meta, "w", encoding="utf-8") as f:
+                json.dump(marks, f)
+            return wav, marks
         except Exception as exc:
-            print(f"WARN {name} попытка {attempt}/{ATTEMPTS}: {type(exc).__name__}: {exc}", flush=True)
-            if attempt == ATTEMPTS:
-                raise SystemExit(f"ОШИБКА: не удалось озвучить сцену {name}")
-            await asyncio.sleep(3 * attempt)
-    os.remove(mp3)
+            print(f"WARN {label} попытка {attempt}/{attempts}: {type(exc).__name__}: "
+                  f"{str(exc)[:90]}", flush=True)
+            if attempt < attempts:
+                await asyncio.sleep(min(60, 5 * 2 ** (attempt - 1)) + random.random() * 3)
+    return None
 
-    cues, offset = [], 0
-    for voice, caption in phrases:
-        start = next((m[2] for m in marks if m[0] >= offset), length)
-        cues.append({"from": round((LEAD + start) * FPS), "text": caption})
-        offset += len(voice) + 1
+
+async def build_scene(name: str, phrases: list):
+    text = " ".join(voice for voice, _ in phrases)
+    wav = f"{AUDIO_DIR}/{name}.wav"
+    starts = []
+
+    whole = await get_chunk(name, text, 0.3, 3)
+    if whole:
+        shutil.copy(whole[0], wav)
+        offset = 0
+        for voice, _ in phrases:
+            starts.append(next((m[2] for m in whole[1] if m[0] >= offset), 0))
+            offset += len(voice) + 1
+    else:
+        print(f"{name}: целиком не вышло, озвучиваю по фразам тем же голосом", flush=True)
+        parts, total = [], 0.0
+        for i, (voice, _) in enumerate(phrases, 1):
+            part = await get_chunk(f"{name} фраза {i} «{voice}»", voice, 0.12, 6)
+            if not part:
+                return None
+            parts.append(part[0])
+            starts.append(total + part[1][0][2])
+            total += duration(part[0])
+        listing = f"{CACHE_DIR}/{name}.txt"
+        with open(listing, "w") as f:
+            f.writelines(f"file '{os.path.abspath(p)}'\n" for p in parts)
+        ffmpeg("-f", "concat", "-safe", "0", "-i", listing, "-c", "copy", wav)
+        os.remove(listing)
+
+    length = duration(wav)
+    cues = [{"from": round((LEAD + start) * FPS), "text": caption}
+            for start, (_, caption) in zip(starts, phrases)]
     cues[0]["from"] = 0
-
-    print(f"OK {name}: {length:.2f} c, слов {len(words)}, фраз {len(cues)}", flush=True)
+    print(f"OK {name}: {length:.2f} c, фраз {len(cues)}", flush=True)
     return {
         "id": name,
         "frames": math.ceil((LEAD + length + TAIL) * FPS),
@@ -201,7 +237,12 @@ async def main() -> None:
             if not ALLOWED.match(voice):
                 sys.exit(f"Латиница или цифры в озвучке ({name}): {voice}")
     os.makedirs(AUDIO_DIR, exist_ok=True)
+    os.makedirs(CACHE_DIR, exist_ok=True)
     scenes = [await build_scene(n, p) for n, p in SCENES.items()]
+    failed = [n for n, s in zip(SCENES, scenes) if s is None]
+    if failed:
+        sys.exit(f"ОШИБКА: не озвучены сцены: {', '.join(failed)}. Удачные куски в кэше, "
+                 "перезапустите сборку.")
     with open(TIMELINE, "w", encoding="utf-8") as f:
         json.dump(scenes, f, ensure_ascii=False, indent=2)
     total = sum(s["frames"] for s in scenes) / FPS
